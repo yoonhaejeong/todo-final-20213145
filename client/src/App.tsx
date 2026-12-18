@@ -44,6 +44,7 @@ function Main() {
             <Row>
                 <Col md={{ offset: 3, span: 6 }}>
                     <LanguageSwitch />
+                    <h2 className="text-center text-primary mt-2" data-testid="final-title">Final-20213145</h2>
                     <Greeting />
                     {/* 탭 전환 시 다시 불러오므로 등록/삭제 결과가 항상 반영된다 */}
                     <Tabs
