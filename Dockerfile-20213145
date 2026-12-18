@@ -1,0 +1,44 @@
+# syntax=docker/dockerfile:1
+# 하드닝된 다단계 빌드 — todo-gemini-agent-final:final-20213145
+#   stage 1 client-build  : node:22-slim  (npm = 빌드 도구, 최종 이미지에 없음)
+#   stage 2 backend-build : python:3.14-slim + venv (pip = 빌드 도구, venv 만 최종으로 복사)
+#   stage 3 final         : python:3.14-slim, UID 10001, HEALTHCHECK, OCI 라벨
+
+FROM node:22-slim AS client-build
+WORKDIR /build/client
+COPY client/package.json client/package-lock.json ./
+COPY .npmrc .
+RUN npm ci
+COPY client/index.html client/vite.config.ts client/copy-build.js ./
+COPY client/tsconfig.json client/tsconfig.app.json client/tsconfig.node.json ./
+COPY client/public ./public
+COPY client/src ./src
+RUN npm run build
+
+FROM python:3.14-slim AS backend-build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+COPY backend/requirements.txt /tmp/requirements.txt
+RUN pip install --upgrade pip && pip install -r /tmp/requirements.txt
+
+FROM python:3.14-slim AS final
+LABEL org.opencontainers.image.source="https://github.com/yoonhaejeong/todo-final-20213145" \
+      org.opencontainers.image.title="todo-gemini-agent-final" \
+      student-id="20213145"
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH=/opt/venv/bin:$PATH \
+    SQLITE_DB_LOCATION=/data/todo.db
+RUN groupadd --gid 10001 app && \
+    useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app && \
+    mkdir -p /data && chown 10001:10001 /data
+WORKDIR /usr/local/app
+COPY --from=backend-build /opt/venv /opt/venv
+COPY --chown=10001:10001 backend/src ./src
+COPY --from=client-build --chown=10001:10001 /build/client/dist ./src/static
+USER 10001:10001
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/api/greeting', timeout=2).status == 200 else 1)"]
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "3000"]
